@@ -60,9 +60,16 @@ class UserSerializer(PhoneValidationMixin, serializers.ModelSerializer):
 
     def validate_roles(self, value):
         actor = self._actor()
-        if self.instance and value != self.instance.roles:
-            raise serializers.ValidationError("Roles cannot be changed.")
-        if value == User.Role.OWNER and actor.roles != User.Role.OWNER:
+        if value not in (User.Role.OWNER, User.Role.ADMIN):
+            raise serializers.ValidationError("Invalid role.")
+        if self.instance:
+            # Editing: only an owner can change a role, and never their own
+            if value != self.instance.roles:
+                if actor.roles != User.Role.OWNER:
+                    raise serializers.ValidationError("Only an owner can change roles.")
+                if self.instance.pk == actor.pk:
+                    raise serializers.ValidationError("You can't change your own role.")
+        elif value == User.Role.OWNER and actor.roles != User.Role.OWNER:
             raise serializers.ValidationError("Only an owner can create an owner.")
         return value
 
@@ -85,19 +92,24 @@ class UserSerializer(PhoneValidationMixin, serializers.ModelSerializer):
 
     def update(self, instance, validated):
         actor = self._actor()
-        if instance.pk == actor.pk:
-            raise PermissionDenied("You can't edit your own account.")
-        if actor.roles != User.Role.OWNER and instance.roles != User.Role.ADMIN:
-            raise PermissionDenied("Admins can only edit other admins.")
-        # Only an owner editing an admin may change the email
-        can_edit_email = (
-            actor.roles == User.Role.OWNER and instance.roles == User.Role.ADMIN
-        )
+        is_owner = actor.roles == User.Role.OWNER
+        is_self = instance.pk == actor.pk
+
+        # Admins can edit themselves and other admins, never owners
+        if not is_owner and not is_self and instance.roles != User.Role.ADMIN:
+            raise PermissionDenied("Admins can't edit owners.")
+
+        # Admins can't change any email or password; nobody can change their own
         email = validated.get("email_id", instance.email_id)
-        if email != instance.email_id and not can_edit_email:
+        if email != instance.email_id and (is_self or not is_owner):
             raise serializers.ValidationError(
                 {"email_id": ["You can't change this user's email."]}
             )
+        if "password" in validated and (is_self or not is_owner):
+            raise serializers.ValidationError(
+                {"password": ["You can't change this user's password."]}
+            )
+
         password = validated.pop("password", None)
         if password is not None:
             instance.set_password(password)

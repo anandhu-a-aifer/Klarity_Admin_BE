@@ -96,8 +96,11 @@ class UserViewSet(viewsets.ModelViewSet):
         super().check_object_permissions(request, obj)
         if self.action not in {"partial_update", "destroy"}:
             return
-        if obj.pk == request.user.pk:
-            raise PermissionDenied("You can't edit or delete your own account.")
+        is_self = obj.pk == request.user.pk
+        if is_self:
+            if self.action == "destroy":
+                raise PermissionDenied("You can't delete your own account.")
+            return  # the serializer limits which fields can change
         if request.user.roles != User.Role.OWNER and obj.roles != User.Role.ADMIN:
             raise PermissionDenied("Admins can only edit or delete other admins.")
 
