@@ -92,18 +92,14 @@ class UserViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
-    def check_permissions(self, request):
-        super().check_permissions(request)
-        owner_actions = {"retrieve", "partial_update", "destroy"}
-        if self.action in owner_actions and request.user.roles != User.Role.OWNER:
-            raise PermissionDenied("Only an owner can do this.")
-
-    def perform_destroy(self, instance):
-        if instance.pk == self.request.user.pk:
-            raise PermissionDenied("You cannot delete your own account.")
-        if instance.roles == User.Role.OWNER:
-            raise PermissionDenied("Owner accounts cannot be deleted.")
-        instance.delete()
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+        if self.action not in {"partial_update", "destroy"}:
+            return
+        if obj.pk == request.user.pk:
+            raise PermissionDenied("You can't edit or delete your own account.")
+        if request.user.roles != User.Role.OWNER and obj.roles != User.Role.ADMIN:
+            raise PermissionDenied("Admins can only edit or delete other admins.")
 
 
 # ---------- file cleanup ----------

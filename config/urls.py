@@ -3,11 +3,9 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import include, path
 from rest_framework.routers import SimpleRouter
-from api.password_reset import ForgotPasswordView, ResetPasswordView
-
-
 
 from api import views
+from api.password_reset import ForgotPasswordView, ResetPasswordView
 
 router = SimpleRouter()
 router.register("users", views.UserViewSet, basename="user")
@@ -20,10 +18,10 @@ admin_patterns = [
     path("auth/login/", views.login_view),
     path("auth/session/", views.me_view),
     path("auth/logout/", views.logout_view),
+    path("auth/forgot-password/", ForgotPasswordView.as_view()),
+    path("auth/reset-password/", ResetPasswordView.as_view()),
     path("dashboard-counts/", views.dashboard_counts),
     path("", include(router.urls)),
-    path("api/admin/auth/forgot-password/", ForgotPasswordView.as_view()),
-    path("api/admin/auth/reset-password/", ResetPasswordView.as_view()),
 ]
 
 urlpatterns = [

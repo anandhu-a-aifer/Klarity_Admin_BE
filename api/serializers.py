@@ -1,9 +1,11 @@
 import os
+from urllib.parse import unquote, urlsplit
 
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.storage import default_storage
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.fields import empty
@@ -24,12 +26,24 @@ def validate_upload(file):
         raise serializers.ValidationError("Each image must be 5 MB or smaller.")
 
 
+class PhoneValidationMixin:
+    def validate_phone_number(self, value):
+        # remove spaces, hyphens and brackets
+        cleaned = re.sub(r"[\s\-()]", "", value)
+
+        if not re.fullmatch(r"\+?[0-9]{7,15}", cleaned):
+            raise serializers.ValidationError(
+                "Enter a valid phone number (7-15 digits, optional leading +)."
+            )
+        return cleaned
+
+
 class FormBooleanField(serializers.BooleanField):
     # A missing form value stays missing instead of becoming False
     default_empty_html = empty
 
 
-class UserSerializer(serializers.ModelSerializer):
+class UserSerializer(PhoneValidationMixin, serializers.ModelSerializer):
     password = serializers.CharField(
         write_only=True, required=False, trim_whitespace=False
     )
@@ -70,32 +84,33 @@ class UserSerializer(serializers.ModelSerializer):
         return User.objects.create_user(**validated)
 
     def update(self, instance, validated):
-        if self._actor().roles != User.Role.OWNER:
-            raise PermissionDenied("Only an owner can update admins.")
-        if instance.roles == User.Role.OWNER:
-            raise PermissionDenied("Owner accounts cannot be updated.")
+        actor = self._actor()
+        if instance.pk == actor.pk:
+            raise PermissionDenied("You can't edit your own account.")
+        if actor.roles != User.Role.OWNER and instance.roles != User.Role.ADMIN:
+            raise PermissionDenied("Admins can only edit other admins.")
+        # Only an owner editing an admin may change the email
+        can_edit_email = (
+            actor.roles == User.Role.OWNER and instance.roles == User.Role.ADMIN
+        )
+        email = validated.get("email_id", instance.email_id)
+        if email != instance.email_id and not can_edit_email:
+            raise serializers.ValidationError(
+                {"email_id": ["You can't change this user's email."]}
+            )
         password = validated.pop("password", None)
         if password is not None:
             instance.set_password(password)
         return super().update(instance, validated)
 
 
-class EnquirySerializer(serializers.ModelSerializer):
+class EnquirySerializer(PhoneValidationMixin, serializers.ModelSerializer):
     class Meta:
         model = Enquiry
         fields = "__all__"
-        def validate_phone_number(self, value):
-        # remove spaces, hyphens and brackets
-            cleaned = re.sub(r"[\s\-()]", "", value)
-
-            if not re.fullmatch(r"\+?[0-9]{7,15}", cleaned):
-                raise serializers.ValidationError(
-                "Enter a valid phone number (7-15 digits, optional leading +)."
-            )
-            return cleaned
 
 
-class TeamMemberSerializer(serializers.ModelSerializer):
+class TeamMemberSerializer(PhoneValidationMixin, serializers.ModelSerializer):
     image = serializers.ImageField(
         required=False, allow_null=True, validators=[validate_upload]
     )
@@ -127,16 +142,43 @@ class BlogSerializer(serializers.ModelSerializer):
         return super().create(validated)
 
     def update(self, instance, validated):
-        files = validated.pop("images", None)
-        if files is not None:
-            validated["image"] = self._save_files(files)
-        return super().update(instance, validated)
+        new_files = validated.pop("images", [])
+        data = self.context["request"].data
+        urls = data.getlist("remove_images") if hasattr(data, "getlist") else []
+        remove = {unquote(urlsplit(u).path) for u in urls}
+
+        with transaction.atomic():
+            # Lock the row so two edits can't overwrite each other's image list
+            instance = type(instance).objects.select_for_update().get(pk=instance.pk)
+
+            kept, dropped = [], []
+            for path in instance.image or []:
+                if self._url_path(path) in remove:
+                    dropped.append(path)
+                else:
+                    kept.append(path)
+
+            if not kept and not new_files:
+                raise serializers.ValidationError(
+                    {"images": ["Keep or add at least one image."]}
+                )
+
+            validated["image"] = kept + self._save_files(new_files)
+            instance = super().update(instance, validated)
+
+            # Delete files only after the database update succeeds
+            for path in dropped:
+                transaction.on_commit(lambda p=path: default_storage.delete(p))
+
+        return instance
+
+    def _image_url(self, path):
+        return self.context["request"].build_absolute_uri(settings.MEDIA_URL + path)
+
+    def _url_path(self, path):
+        return unquote(urlsplit(self._image_url(path)).path)
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
-        request = self.context["request"]
-        data["image"] = [
-            request.build_absolute_uri(settings.MEDIA_URL + p)
-            for p in (obj.image or [])
-        ]
+        data["image"] = [self._image_url(p) for p in (obj.image or [])]
         return data
