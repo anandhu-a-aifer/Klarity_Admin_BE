@@ -13,6 +13,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from .content_rich import sanitize_html
 from .models import User, Enquiry, BlogOrCaseStudy, TeamMember
 from .serializers import (
     UserSerializer, EnquirySerializer, BlogSerializer, TeamMemberSerializer,
@@ -151,12 +152,14 @@ class EnquiryViewSet(viewsets.ModelViewSet):
                 return value
 
         writer = csv.writer(Echo())
-        columns = ["id", "name", "phone_number", "email_id", "profile_link", "message"]
+        columns = ["name", "phone_number", "email_id", "profile_link", "message"]
 
         def rows():
-            yield writer.writerow(columns)
-            for e in Enquiry.objects.order_by("id").iterator():
-                yield writer.writerow([_csv_safe(getattr(e, c)) for c in columns])
+            yield writer.writerow(["S.No"] + columns)
+            # Numbered 1..N at export time, oldest enquiry first, so the
+            # numbers have no gaps after deletes and extend after new inserts.
+            for n, e in enumerate(Enquiry.objects.order_by("id").iterator(), start=1):
+                yield writer.writerow([n] + [_csv_safe(getattr(e, c)) for c in columns])
 
         resp = StreamingHttpResponse(rows(), content_type="text/csv; charset=utf-8")
         resp["Content-Disposition"] = 'attachment; filename="enquiries.csv"'
@@ -173,6 +176,19 @@ class BlogViewSet(FileCleanupMixin, viewsets.ModelViewSet):
         if self.action == "list" and is_blog in ("0", "1"):
             qs = qs.filter(is_blog=is_blog == "1")
         return qs
+
+    def perform_create(self, serializer):
+        serializer.save(
+            description=sanitize_html(serializer.validated_data["description"])
+        )
+
+    def perform_update(self, serializer):
+        extra = {}
+        if "description" in serializer.validated_data:
+            extra["description"] = sanitize_html(serializer.validated_data["description"])
+        old_paths = _file_paths(serializer.instance)
+        obj = serializer.save(**extra)
+        _delete_after_commit(old_paths - _file_paths(obj))
 
 
 class TeamMemberViewSet(FileCleanupMixin, viewsets.ModelViewSet):
