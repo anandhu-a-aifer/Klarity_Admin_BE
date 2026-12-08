@@ -1,6 +1,18 @@
 import csv
 import json
 
+
+import io
+from xml.sax.saxutils import escape
+
+from django.http import HttpResponse
+from django.utils import timezone
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
 from django.contrib.auth import authenticate, login, logout
 from django.core.files.storage import default_storage
 from django.db import transaction
@@ -163,6 +175,47 @@ class EnquiryViewSet(viewsets.ModelViewSet):
 
         resp = StreamingHttpResponse(rows(), content_type="text/csv; charset=utf-8")
         resp["Content-Disposition"] = 'attachment; filename="enquiries.csv"'
+        return resp
+    
+    @action(detail=False, methods=["get"], url_path="export-pdf")
+    def export_pdf(self, request):
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(
+            buf, pagesize=landscape(A4), title="Enquiries",
+            leftMargin=12 * mm, rightMargin=12 * mm, topMargin=14 * mm, bottomMargin=14 * mm,
+        )
+        base = getSampleStyleSheet()
+        cell = ParagraphStyle("cell", parent=base["BodyText"], fontSize=8, leading=10, wordWrap="CJK")
+        head = ParagraphStyle("head", parent=cell, textColor=colors.white, fontName="Helvetica-Bold")
+
+        def p(value, style=cell):
+            text = "" if value is None else str(value)
+            return Paragraph(escape(text).replace("\n", "<br/>"), style)
+
+        data = [[p(h, head) for h in ["S.No", "Name", "Phone", "Email", "Profile link", "Message"]]]
+        for n, e in enumerate(Enquiry.objects.order_by("id").iterator(), start=1):
+            data.append([p(n), p(e.name), p(e.phone_number), p(e.email_id), p(e.profile_link), p(e.message)])
+
+        table = Table(
+            data,
+            colWidths=[14 * mm, 34 * mm, 28 * mm, 48 * mm, 45 * mm, 104 * mm],
+            repeatRows=1,  # header repeats on every page
+        )
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0b3d91")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f3f6fb")]),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d5dbe6")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+
+        title = ParagraphStyle("title", parent=base["Title"], alignment=0, fontSize=16)
+        stamp = timezone.localtime().strftime("%d %b %Y, %H:%M")
+        doc.build([Paragraph("Enquiries", title), Paragraph(f"Exported {stamp}", cell), Spacer(1, 6 * mm), table])
+
+        resp = HttpResponse(buf.getvalue(), content_type="application/pdf")
+        resp["Content-Disposition"] = 'attachment; filename="enquiries.pdf"'
         return resp
 
 
