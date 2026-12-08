@@ -177,10 +177,10 @@ class BlogSerializer(serializers.ModelSerializer):
                 else:
                     kept.append(path)
 
-            if not kept and not new_files:
-                raise serializers.ValidationError(
-                    {"images": ["Keep or add at least one image."]}
-                )
+            # if not kept and not new_files:
+            #     raise serializers.ValidationError(
+            #         {"images": ["Keep or add at least one image."]}
+            #     )
 
             validated["image"] = kept + self._save_files(new_files)
             instance = super().update(instance, validated)
