@@ -84,6 +84,7 @@ class TeamMember(models.Model):
     short_biography = models.TextField()
     phone_number = models.CharField(max_length=20)
     email_id = models.EmailField(max_length=254)
+    profile = models.URLField(max_length=500, null=True, blank=True)
 
     class Meta:
         db_table = "team_members"

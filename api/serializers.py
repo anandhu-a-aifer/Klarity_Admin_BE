@@ -131,6 +131,13 @@ class TeamMemberSerializer(PhoneValidationMixin, serializers.ModelSerializer):
         model = TeamMember
         fields = "__all__"
 
+    def validate_profile(self, value):
+        if not value:
+            return None  # store NULL, not an empty string
+        if not value.lower().startswith(("http://", "https://")):
+            raise serializers.ValidationError("Enter a link starting with http:// or https://")
+        return value
+
 
 class BlogSerializer(serializers.ModelSerializer):
     is_blog = FormBooleanField(required=False)
