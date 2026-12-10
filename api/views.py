@@ -178,8 +178,25 @@ class EnquiryViewSet(viewsets.ModelViewSet):
         resp["Content-Disposition"] = 'attachment; filename="enquiries.csv"'
         return resp
     
-    @action(detail=False, methods=["get"], url_path="export-pdf")
+    # GET  -> every enquiry (oldest first)
+    # POST -> {"ids": [..]}: only those enquiries, in exactly that order
+    #         (the frontend sends the list the person has filtered / sorted on screen)
+    @action(detail=False, methods=["get", "post"], url_path="export-pdf")
     def export_pdf(self, request):
+        ids = None
+        if request.method == "POST":
+            ids = request.data.get("ids")
+            if (
+                not isinstance(ids, list)
+                or len(ids) > 20000
+                or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids)
+            ):
+                return Response({"detail": "ids must be a list of enquiry ids."}, status=400)
+            by_id = Enquiry.objects.in_bulk(ids)
+            rows = [by_id[i] for i in ids if i in by_id]  # keeps the on-screen order
+        else:
+            rows = Enquiry.objects.order_by("id").iterator()
+
         buf = io.BytesIO()
         doc = SimpleDocTemplate(
             buf, pagesize=landscape(A4), title="Enquiries",
@@ -194,7 +211,7 @@ class EnquiryViewSet(viewsets.ModelViewSet):
             return Paragraph(escape(text).replace("\n", "<br/>"), style)
 
         data = [[p(h, head) for h in ["S.No", "Name", "Phone", "Email", "Profile link", "Created at", "Message"]]]
-        for n, e in enumerate(Enquiry.objects.order_by("id").iterator(), start=1):
+        for n, e in enumerate(rows, start=1):
             created = timezone.localtime(e.created_at).strftime("%d %b %Y, %H:%M")
             data.append([p(n), p(e.name), p(e.phone_number), p(e.email_id), p(e.profile_link), p(created), p(e.message)])
 
@@ -214,7 +231,10 @@ class EnquiryViewSet(viewsets.ModelViewSet):
 
         title = ParagraphStyle("title", parent=base["Title"], alignment=0, fontSize=16)
         stamp = timezone.localtime().strftime("%d %b %Y, %H:%M")
-        doc.build([Paragraph("Enquiries", title), Paragraph(f"Exported {stamp}", cell), Spacer(1, 6 * mm), table])
+        subtitle = f"Exported {stamp}"
+        if ids is not None:
+            subtitle += f" · {len(rows)} enquiries (filtered / sorted list, in the order shown on screen)"
+        doc.build([Paragraph("Enquiries", title), Paragraph(subtitle, cell), Spacer(1, 6 * mm), table])
 
         resp = HttpResponse(buf.getvalue(), content_type="application/pdf")
         resp["Content-Disposition"] = 'attachment; filename="enquiries.pdf"'
