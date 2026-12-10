@@ -167,11 +167,12 @@ class EnquiryViewSet(viewsets.ModelViewSet):
         columns = ["name", "phone_number", "email_id", "profile_link", "message"]
 
         def rows():
-            yield writer.writerow(["S.No"] + columns)
+            yield writer.writerow(["S.No"] + columns + ["created_at"])
             # Numbered 1..N at export time, oldest enquiry first, so the
             # numbers have no gaps after deletes and extend after new inserts.
             for n, e in enumerate(Enquiry.objects.order_by("id").iterator(), start=1):
-                yield writer.writerow([n] + [_csv_safe(getattr(e, c)) for c in columns])
+                created = timezone.localtime(e.created_at).strftime("%Y-%m-%d %H:%M:%S")
+                yield writer.writerow([n] + [_csv_safe(getattr(e, c)) for c in columns] + [created])
 
         resp = StreamingHttpResponse(rows(), content_type="text/csv; charset=utf-8")
         resp["Content-Disposition"] = 'attachment; filename="enquiries.csv"'
@@ -192,13 +193,14 @@ class EnquiryViewSet(viewsets.ModelViewSet):
             text = "" if value is None else str(value)
             return Paragraph(escape(text).replace("\n", "<br/>"), style)
 
-        data = [[p(h, head) for h in ["S.No", "Name", "Phone", "Email", "Profile link", "Message"]]]
+        data = [[p(h, head) for h in ["S.No", "Name", "Phone", "Email", "Profile link", "Created at", "Message"]]]
         for n, e in enumerate(Enquiry.objects.order_by("id").iterator(), start=1):
-            data.append([p(n), p(e.name), p(e.phone_number), p(e.email_id), p(e.profile_link), p(e.message)])
+            created = timezone.localtime(e.created_at).strftime("%d %b %Y, %H:%M")
+            data.append([p(n), p(e.name), p(e.phone_number), p(e.email_id), p(e.profile_link), p(created), p(e.message)])
 
         table = Table(
             data,
-            colWidths=[14 * mm, 34 * mm, 28 * mm, 48 * mm, 45 * mm, 104 * mm],
+            colWidths=[12 * mm, 30 * mm, 26 * mm, 44 * mm, 40 * mm, 28 * mm, 93 * mm],
             repeatRows=1,  # header repeats on every page
         )
         table.setStyle(TableStyle([

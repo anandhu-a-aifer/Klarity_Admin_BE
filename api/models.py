@@ -60,6 +60,7 @@ class Enquiry(models.Model):
     email_id = models.EmailField(max_length=254)
     profile_link = models.URLField(max_length=500, null=True, blank=True)
     message = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "enquiries"
@@ -71,6 +72,7 @@ class BlogOrCaseStudy(models.Model):
     description = models.TextField()
     image = models.JSONField()                          # list of relative image paths
     is_blog = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "blogs_or_case_studies"

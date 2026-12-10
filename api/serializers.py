@@ -120,6 +120,8 @@ class EnquirySerializer(PhoneValidationMixin, serializers.ModelSerializer):
     class Meta:
         model = Enquiry
         fields = "__all__"
+        read_only_fields = ["created_at"]
+
 
 
 class TeamMemberSerializer(PhoneValidationMixin, serializers.ModelSerializer):
@@ -150,8 +152,8 @@ class BlogSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BlogOrCaseStudy
-        fields = ["id", "title", "description", "image", "is_blog", "images"]
-        read_only_fields = ["image"]
+        fields = ["id", "title", "description", "image", "is_blog", "images","created_at"]
+        read_only_fields = ["image","created_at"]
 
     def _save_files(self, files):
         return [default_storage.save(upload_to(None, f.name), f) for f in files]

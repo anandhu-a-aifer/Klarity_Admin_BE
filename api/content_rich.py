@@ -35,7 +35,7 @@ _TEXT_STYLE = {"style"}
 ALLOWED_ATTRS = {
     "a": {"href", "target"},
     "img": {"src", "alt", "title", "width", "style", "data-align", "data-aspect", "data-fit"},
-    "div": {"data-youtube-video"},
+    "div": {"data-youtube-video", "data-page-bg"},
     "iframe": {"src", "width", "height", "allowfullscreen", "style", "data-align", "data-box-width"},
     "audio": {"src", "controls", "preload", "style", "data-align", "data-box-width"},
     "p": _TEXT_STYLE, "h1": _TEXT_STYLE, "h2": _TEXT_STYLE, "h3": _TEXT_STYLE, "h4": _TEXT_STYLE,
@@ -101,6 +101,8 @@ def _attr_filter(tag, attr, value):
         return value if value in {"cover", "contain", "fill"} else None
     if attr == "data-youtube-video":
         return ""
+    if attr == "data-page-bg":
+        return value if re.fullmatch(r"#[0-9a-fA-F]{6}", value) else None
     if attr == "preload":
         return value if value in {"none", "metadata"} else None
     if attr == "controls":
